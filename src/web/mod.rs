@@ -150,10 +150,7 @@ pub async fn start_server(port: u16) {
 
     #[cfg(not(feature = "cloud-ui"))]
     let app = Router::new()
-        .route(
-            "/api/browser_request",
-            browser_request_route(),
-        )
+        .route("/api/browser_request", browser_request_route())
         .route("/api/new_game", post(api_new_game))
         .route("/api/games", get(api_games))
         .route("/api/load_game", post(api_load_game))
@@ -181,10 +178,7 @@ pub async fn start_server(port: u16) {
 
     #[cfg(feature = "cloud-ui")]
     let app = Router::new()
-        .route(
-            "/api/browser_request",
-            browser_request_route(),
-        )
+        .route("/api/browser_request", browser_request_route())
         .route("/api/industry_data", get(api_industry_data))
         .with_state(state)
         .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
@@ -198,7 +192,9 @@ pub async fn start_server(port: u16) {
 
 fn browser_request_route() -> axum::routing::MethodRouter<SharedState> {
     post(browser::request)
-        .layer::<_, std::convert::Infallible>(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
+        .layer::<_, std::convert::Infallible>(axum::extract::DefaultBodyLimit::max(
+            64 * 1024 * 1024,
+        ))
         .layer::<_, std::convert::Infallible>(RequestDecompressionLayer::new())
         .layer(CompressionLayer::new())
 }
@@ -817,8 +813,9 @@ async fn api_analyze(
     State(state): State<SharedState>,
     Json(req): Json<AnalyzeRequest>,
 ) -> Json<serde_json::Value> {
-    // The embedded teacher uses native transitions and needs no inference service.
-    let mode = req.mode.as_deref().unwrap_or("trained");
+    // The default is the economic policy promoted by the frozen 20261023b study.
+    // Embedded teacher and neural search remain available through explicit modes.
+    let mode = req.mode.as_deref().unwrap_or("rule");
     let use_trained_mode = mode == "trained";
     let use_rule_mode = match mode {
         "rule" => true,

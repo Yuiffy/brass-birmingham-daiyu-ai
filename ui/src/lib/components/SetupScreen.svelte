@@ -73,7 +73,7 @@
 
 <div class="setup">
 	<h1>Brass Birmingham</h1>
-	<p>AI：学习增强 v2 · 支持 2～4 人</p>
+	<p>AI：经济规划增强版 · 支持 2～4 人</p>
 	{#if requestError}
 		<p class="seed-error" role="alert">{requestError}</p>
 	{/if}

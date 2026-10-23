@@ -249,7 +249,7 @@ mod tests {
             let result = call(
                 &mut session,
                 "analyze",
-                json!({"simulations": 1, "top_n": 3}),
+                json!({"simulations": 1, "top_n": 3, "mode": "trained"}),
             )
             .await;
             let recommendations = result["analysis"]["recommendations"].clone();
@@ -329,12 +329,9 @@ mod tests {
         let analysis = call(&mut session, "analyze", json!({"simulations": 1})).await;
         assert_eq!(
             analysis["analysis"]["method"],
-            crate::game::trained_ai::METHOD
+            crate::game::search::RULE_ECONOMIC_METHOD
         );
-        assert_eq!(
-            analysis["analysis"]["model_id"],
-            crate::game::trained_ai::MODEL_ID
-        );
+        assert_eq!(analysis["analysis"]["model_id"], Value::Null);
         let explanation = call(
             &mut session,
             "explain",

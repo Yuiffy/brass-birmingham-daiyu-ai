@@ -1,7 +1,9 @@
 # 旧版主界面与训练增强 AI
 
-主站 `/` 保留 Svelte 实体棋盘、彩色扇形手牌、操作与存档。对手和实时分析统一
-使用 `teacher_trained_v2_native_guided`，界面显示“学习增强 v2 · 2～4 人”。
+本文记录 2026-10-10 的学习增强适配与验证。2026-10-23 起，主站默认对手与分析
+切换为[经济规划增强版](experiments/economy-20261023b/README.md)。本文的
+`teacher_trained_v2_native_guided` 保留为显式 `mode: "trained"` API 模式。
+主站 `/` 保留 Svelte 实体棋盘、彩色扇形手牌、操作与存档。
 AI 观战也支持 2～4 人。暂停、单步、继续、人工操作和旧存档均沿用原接口。
 
 ## 实际使用的模型

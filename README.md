@@ -5,9 +5,10 @@
 > `Dockerfile.vercel` 构建，不能把 `brass-sim/` 设为主站入口。
 > 线上存档保存在当前浏览器，刷新后通过 **Join Game** 继续；部署说明见
 > [原版界面部署](docs/original-ui-deployment.md)。
-> 主站对手和分析默认使用 **学习增强 v2 原生适配版**，支持 2～4 人：冻结教师
-> 网络、真人策略与手牌评估在 Rust 合法动作上做两步前瞻，云端无需本机 AI 服务。
-> [接入说明与独立验证](docs/native-trained-ai.md)。实验室均分不能直接视为主站均分。
+> 主站对手和分析默认使用 **经济规划增强版**，支持 2～4 人：16 个策略候选、
+> 每个最多两种弃牌、同回合两步前瞻，云端无需本机 AI 服务。
+> [200 场独立复测与完整证据](docs/experiments/economy-20261023b/README.md)。
+> 学习增强原生适配版保留为显式 `trained` API 模式。
 
 > **仓库整合（2026-10-09）：** 原 `brass-birmingham` 与 `brass-birmingham-sim` 的
 > JavaScript 游戏、自动对局、世界模型、训练权重和实验报告已合入
@@ -34,7 +35,11 @@ can show several candidate moves, the search share and model signals behind each
 contextual answers to Chinese follow-up questions such as why the first choice is preferred over
 the second.
 
-> **AI update (2026-10-10): teacher-trained-v2 native adapter.** The default opponent and
+> **AI update (2026-10-23): strengthened economic planning.** The default opponent and
+> analysis use the independently evaluated 16-intent / two-discard CPU policy. The previous
+> eight-intent policy is retained as `economy-v2`; see [both experiment rounds](docs/experiments/economy-20261023b/README.md).
+>
+> **Previous AI (2026-10-10): teacher-trained-v2 native adapter.** Explicit `trained` requests
 > analysis use the frozen teacher value network with human/card guidance on Rust transitions.
 > Two-, three-, and four-player games use the same embedded model without an inference service.
 > See [integration and validation](docs/native-trained-ai.md). JS averages do not transfer to this engine.
@@ -173,7 +178,7 @@ AI's private cards remain hidden.
 On your turn:
 
 1. Use `对局` to make the move manually, or open `AI 分析` for coaching.
-2. Click `分析局面`; the default is the embedded learning-enhanced v2 adapter.
+2. Click `分析局面`; the default is the strengthened economic planning policy.
 3. Inspect the first, second, and third choices. Select any row to see its exact action and search
    statistics.
 4. Ask `选择依据`, `评分含义`, `主要风险`, or enter a temporary free-form question such as
@@ -229,7 +234,7 @@ The trained adapter displays a position score, rather than a win probability or 
   zero, so it was correctly not promoted. The project does not yet claim top-level strength.
 - The teacher value checkpoint is embedded from `src/game/models/teacher-value.json`. The separate
   legacy PUCT pipeline uses local artifacts under `output/`; `FAST_BRASS_INFERENCE_URL` enables that
-  optional pipeline for explicit `auto`/`neural` API requests and does not change the trained web default.
+  optional pipeline for explicit `auto`/`neural` API requests and does not change the economic web default.
 
 ### Generate model-guided self-play
 

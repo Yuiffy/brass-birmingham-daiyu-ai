@@ -344,14 +344,14 @@ function analysisStages(simulations: number, mode: AnalysisMode): number[] {
 
 export async function analyzePosition(
 	simulations: number,
-	mode: AnalysisMode = 'trained'
+	mode: AnalysisMode = 'rule'
 ): Promise<AnalysisReport | null> {
 	return analyzePositionProgressive(simulations, mode);
 }
 
 export async function analyzePositionProgressive(
 	simulations: number,
-	mode: AnalysisMode = 'trained'
+	mode: AnalysisMode = 'rule'
 ): Promise<AnalysisReport | null> {
 	const runId = ++analysisRunId;
 	const invalidationVersion = get(analysisInvalidationVersion);

@@ -56,7 +56,7 @@
 	type Exchange = { question: string; response: AnalysisExplanation };
 
 	const simulations = 1;
-	const analysisMode = 'trained';
+	const analysisMode = 'rule';
 	let question = '';
 	let asking = false;
 	let applying = false;
@@ -438,7 +438,7 @@
 			{/if}
 		</button>
 	</div>
-	<div class="mode-control" aria-label="当前 AI"><span>学习增强 v2 · 2～4 人</span></div>
+	<div class="mode-control" aria-label="当前 AI"><span>经济规划增强版 · 2～4 人</span></div>
 	<label class="auto-analysis-toggle">
 		<input type="checkbox" checked={$analysisAutoEnabled} on:change={toggleAutoAnalysis} />
 		<span>自动分析玩家回合</span>
@@ -484,7 +484,7 @@
 		<div class="error-note">{$analysisError}</div>
 	{/if}
 
-	{#if $analysisLoading && $analysisProgress && analysisMode !== 'trained'}
+	{#if $analysisLoading && $analysisProgress && $analysisProgress.totalStages > 1}
 		<div class="analysis-progress" aria-live="polite">
 			<div class="progress-copy">
 				<span>分阶段搜索</span>
@@ -629,7 +629,7 @@
 				<div class="why-heading"><MessageCircle size={17} /><h3>为什么这样走？</h3></div>
 				<div class="quick-questions">
 					<button on:click={() => ask('为什么这是当前选择？')}>选择依据</button>
-					<button on:click={() => ask(usesTrained ? '这个评分可靠吗？' : '这个胜率可靠吗？')}>{usesTrained ? '评分含义' : '胜率可信度'}</button>
+					<button on:click={() => ask(usesScore ? '这个评分可靠吗？' : '这个胜率可靠吗？')}>{usesScore ? '评分含义' : '胜率可信度'}</button>
 					<button on:click={() => ask('这步的风险在哪里？')}>主要风险</button>
 					{#if selected.rank > 1}<button on:click={() => ask('和一选相比差在哪里？')}>对比一选</button>{/if}
 				</div>
