@@ -6,7 +6,7 @@ use crate::game::search::potential_era_victory_points;
 use crate::market::merchants::slot_to_trade_post;
 
 #[derive(Default)]
-struct Value {
+pub(super) struct Value {
     secured: f64,
     carryover: f64,
     products: f64,
@@ -56,7 +56,7 @@ fn money_value(money: f64, actions: f64) -> f64 {
     18.0 * (1.0 + usable.max(0.0) / 25.0).ln()
 }
 
-fn value(runner: &GameRunner, actor: usize, position: &PositionSnapshot) -> Value {
+pub(super) fn value(runner: &GameRunner, actor: usize, position: &PositionSnapshot) -> Value {
     let state = &runner.framework.board.state;
     let player = &state.players[actor];
     let mut result = Value {
@@ -400,17 +400,26 @@ pub(super) fn score_action(
     effect: &ImmediateEffect,
     intent: &ActionIntent,
     card_values: &[f64],
+    weights: &EconomicValueWeights,
+    cached_before: Option<&Value>,
 ) -> (RuleScoreBreakdown, f64) {
     let actor = runner.framework.current_player;
-    let old = value(runner, actor, before);
+    let uncached;
+    let old = match cached_before {
+        Some(old) => old,
+        None => {
+            uncached = value(runner, actor, before);
+            &uncached
+        }
+    };
     let new = value(after_runner, actor, after);
     let immediate_vp = new.secured - old.secured;
     let potential_vp = new.carryover - old.carryover;
-    let industry = new.products - old.products;
-    let resources = new.resources - old.resources;
-    let income = new.income - old.income;
-    let cash = new.cash - old.cash;
-    let network = new.network - old.network;
+    let industry = (new.products - old.products) * weights.products;
+    let resources = (new.resources - old.resources) * weights.resources;
+    let income = (new.income - old.income) * weights.income;
+    let cash = (new.cash - old.cash) * weights.cash;
+    let network = (new.network - old.network) * weights.network;
     let opponents = runner.framework.board.state.players.len() - 1;
     let competitive_pressure = -(0..opponents + 1)
         .filter(|p| *p != actor)
@@ -426,7 +435,7 @@ pub(super) fn score_action(
         .sum::<f64>()
         * 0.35
         / opponents as f64;
-    let action_bias = development_value(runner, after_runner, intent)
+    let action_bias = development_value(runner, after_runner, intent) * weights.development
         + if intent.action_type == ActionType::Pass {
             -2.0
         } else {
@@ -498,6 +507,82 @@ mod tests {
     fn position_value(runner: &GameRunner) -> Value {
         let actor = runner.framework.current_player;
         value(runner, actor, &snapshot(runner, actor))
+    }
+
+    #[test]
+    fn economic_weights_keep_explanations_equal_to_the_actual_score() {
+        let mut runner = GameRunner::new(2, Some(20261023));
+        let actor = runner.framework.current_player;
+        runner.framework.board.state.players[actor].money = 60;
+        let before = snapshot(&runner, actor);
+        let cached_before = value(&runner, actor, &before);
+        let cards = card_future_values(&runner, actor);
+        let weights = EconomicValueWeights {
+            products: 1.4,
+            resources: 0.65,
+            income: 0.65,
+            cash: 0.65,
+            network: 0.5,
+            development: 0.5,
+        };
+        let mut changed = false;
+        for action in enumerate_legal_actions(&runner)
+            .unwrap()
+            .into_iter()
+            .take(64)
+        {
+            let mut next = runner.clone();
+            action.apply(&mut next).unwrap();
+            let after = snapshot(&next, actor);
+            let effect = immediate_effect_between(&runner, &next);
+            let evaluate = |weights: &EconomicValueWeights| {
+                score_action(
+                    &runner,
+                    &next,
+                    &before,
+                    &after,
+                    &effect,
+                    &action.intent,
+                    &cards,
+                    weights,
+                    None,
+                )
+            };
+            let (unit, _) = evaluate(&EconomicValueWeights::default());
+            let (weighted, score) = evaluate(&weights);
+            let cached = score_action(
+                &runner,
+                &next,
+                &before,
+                &after,
+                &effect,
+                &action.intent,
+                &cards,
+                &weights,
+                Some(&cached_before),
+            );
+            assert_eq!(cached, (weighted, score));
+            assert_eq!(weighted.income, unit.income * weights.income);
+            assert_eq!(weighted.cash, unit.cash * weights.cash);
+            assert_eq!(weighted.resources, unit.resources * weights.resources);
+            assert_eq!(weighted.industry, unit.industry * weights.products);
+            assert_eq!(weighted.network, unit.network * weights.network);
+            assert_eq!(weighted.immediate_vp, unit.immediate_vp);
+            assert_eq!(weighted.potential_vp, unit.potential_vp);
+            let sum = weighted.immediate_vp
+                + weighted.potential_vp
+                + weighted.industry
+                + weighted.resources
+                + weighted.income
+                + weighted.cash
+                + weighted.network
+                + weighted.competitive_pressure
+                + weighted.action_bias
+                + weighted.card_value;
+            assert!((sum - score).abs() < 1e-10);
+            changed |= (score - unit.total).abs() > 1e-10;
+        }
+        assert!(changed);
     }
 
     fn product_position() -> GameRunner {
@@ -843,11 +928,12 @@ mod tests {
             &mut shuffled.framework.board.state.deck.cards[0],
             &mut shuffled.framework.board.state.players[opponent].hand.cards[0],
         );
-        for depth in [1, 2] {
+        for (depth, discard_variants) in [(1, 1), (2, 1), (2, 2)] {
             let config = RuleDecisionConfig {
                 economic_evaluation: true,
                 lookahead_depth: depth,
                 lookahead_branching: 3,
+                lookahead_discard_variants: discard_variants,
                 ..RuleDecisionConfig::legacy()
             };
             let summarize = |position: &GameRunner| {

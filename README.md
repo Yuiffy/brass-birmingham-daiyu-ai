@@ -200,13 +200,21 @@ The trained adapter displays a position score, rather than a win probability or 
 
 ## AI Status
 
-- The default web AI uses the embedded teacher value head and human/card guidance on exact native
+- The optional `trained` web AI uses the embedded teacher value head and human/card guidance on exact native
   transitions. It samples hidden cards, keeps the physical-board UI and browser saves, and needs no
   GPU or external inference endpoint. See [native adapter validation](docs/native-trained-ai.md).
-- The optional rule policy uses economic conversion evaluation, with exact legal actions and
-  explainable score components. Its development and optional same-turn planning use only known
-  hand cards. No model checkpoint or GPU is required. The old rule policy and neural pipeline
+- The default rule policy uses economic conversion evaluation, with exact legal actions and
+  explainable score components. It plans two same-turn actions across 16 strategic intents,
+  retaining up to two discard choices per intent and using only known hand cards. No model
+  checkpoint or GPU is required. The old rule policy and neural pipeline
   remain available for comparison. See [the rule-AI evaluation protocol](docs/rule-ai-economy.md).
+- The October 23 Rust strengthening passed its predefined gate over 200 final games including
+  controls: paired gains of +10.06 / +7.17 / +4.36 VP in 2/3/4-player fixed-opponent tests.
+  Four-player all-candidate self-play improved +3.04 VP, but its 95% lower bound is only +0.0104,
+  so that evidence is marginal. The old 8-intent / one-discard policy remains available as
+  `economy-v2`. [Both experiment rounds](docs/experiments/economy-20261023b/README.md), including
+  the first round's failed gate, are retained. This does not establish a human rating; wider
+  search spends more computation. Existing running services need a rebuild to use this change.
 - Deep neural search uses hidden-information determinizations and batched multi-layer PUCT for
   two-, three-, and four-player games. In multiplayer positions, the value head's non-root win
   mass is distributed across the other seats as an explicit approximation.

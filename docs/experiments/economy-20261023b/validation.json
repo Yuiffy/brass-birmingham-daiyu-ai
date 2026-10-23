@@ -1,0 +1,46 @@
+{
+  "study": "20261023b",
+  "candidate": "wide16-discards2",
+  "integration": "source default for 2/3/4 players; existing services not rebuilt or deployed",
+  "rust": {
+    "command": "cargo test --all-targets --features python-bindings -j 2",
+    "exit_code": 0,
+    "passed": 289,
+    "failed": 0,
+    "targets": 21,
+    "library_tests": 137,
+    "log_sha256": "f33b1c55e8c69b8775bb69cdfa670f8dfa4204487eb6a07e484a3f64d427b6ee"
+  },
+  "python": {
+    "command": "python -m unittest training.tests.test_rule_economy_experiment",
+    "exit_code": 0,
+    "passed": 3,
+    "failed": 0
+  },
+  "format": {
+    "command": "cargo fmt --check",
+    "exit_code": 0
+  },
+  "diff": {
+    "command": "git diff --check",
+    "exit_code": 0
+  },
+  "coverage": [
+    "whole default equals frozen candidate JSON",
+    "retained baseline factory equals frozen baseline JSON",
+    "historical partial JSON retains baseline omitted fields",
+    "default API analysis and legal action application for 2/3/4 players including two-action turn",
+    "hidden-card invariance includes two discard variants",
+    "benchmark labels compare entire configurations",
+    "experiment bootstrap seed grouping, all-seat self-play and official tiebreak/duplicate audit"
+  ],
+  "tested_sources": {
+    "src/game/rule_ai.rs": "9504ffb0e5ff144232e48d3daef34de98db8888f598141ac0602531f0f925fef",
+    "src/game/rule_ai/economy.rs": "92d19a8dfe89b413f98a43abd558ddbf4e4af5caeea54a160e4fac8651f54c57",
+    "src/web/mod.rs": "52d1992deb7e59f4f615d43fff3f895dfb811aa17b39a6f7e7f38d2d6aaaefc4",
+    "examples/rule_ai_bench.rs": "b42e242fb38a20c7c29912e72fc96ecefbf733ed889585b7c43d58b3b490b063",
+    "examples/rule_ai_match.rs": "65cc604f8bf1c4714f56eec053c72de1ea36a15630606c3c2a2443e7d8cf23f0",
+    "training/tune_rule_economy.py": "57354779724020b982dfc63c8ffefcec524d71422b3dd51866be51dbfd7d71e2",
+    "training/tests/test_rule_economy_experiment.py": "3396b298040746e96c04bbe50a553a90f40d545e3f821b10b8b42979e5220e5d"
+  }
+}

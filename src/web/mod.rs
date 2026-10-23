@@ -1744,6 +1744,56 @@ mod tests {
     use super::*;
     use crate::game::framework::{ShortfallResolutionSession, ShortfallTileChoice};
 
+    #[tokio::test]
+    async fn default_rule_analysis_uses_runtime_policy_and_applies_for_all_player_counts() {
+        for players in 2..=4 {
+            let state = Arc::new(Mutex::new(ServerState {
+                runner: Some(GameRunner::new(players, Some(2026102300 + players as u64))),
+                active_game_id: None,
+                observer_player: None,
+                db_path: ":memory:".to_string(),
+                inference_client: None,
+                revision: 0,
+                last_analysis: None,
+                analysis_session: None,
+            }));
+            // Cross the one-action opening round and exercise a two-action turn.
+            for move_index in 0..players + 2 {
+                let request = serde_json::from_value(serde_json::json!({})).unwrap();
+                let Json(response) = api_analyze(State(state.clone()), Json(request)).await;
+                assert_eq!(response["ok"], true, "{response}");
+                let recommendation = &response["analysis"]["recommendations"][0];
+                let key = recommendation["action_key"].as_str().unwrap().to_string();
+                if move_index == players {
+                    let guard = state.lock().await;
+                    let expected = rule_decision_report(
+                        guard.runner.as_ref().unwrap(),
+                        &RuleDecisionConfig::default(),
+                    )
+                    .unwrap();
+                    let actual = &guard.last_analysis.as_ref().unwrap().report;
+                    assert_eq!(actual.method, expected.method);
+                    for (actual, expected) in
+                        actual.recommendations.iter().zip(&expected.recommendations)
+                    {
+                        assert_eq!(actual.action_key, expected.action_key);
+                        assert_eq!(actual.rule_score, expected.rule_score);
+                    }
+                }
+                let Json(applied) = api_apply_analyzed_action(
+                    State(state.clone()),
+                    Json(ApplyAnalyzedActionRequest {
+                        revision: response["analysis"]["revision"].as_u64().unwrap(),
+                        action_key: key,
+                    }),
+                )
+                .await;
+                assert_eq!(applied["ok"], true, "{applied}");
+                assert_eq!(state.lock().await.revision, move_index as u64 + 1);
+            }
+        }
+    }
+
     #[test]
     fn deterministic_shortfall_order_uses_value_then_location() {
         let session = ShortfallResolutionSession {

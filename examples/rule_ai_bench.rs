@@ -43,11 +43,17 @@ fn advance_to_decision(runner: &mut GameRunner) -> Result<(), String> {
     Err("advance_to_decision exceeded 256 forced slots".to_string())
 }
 
-fn profile_name(depth: usize, branching: usize) -> &'static str {
-    match (depth, branching) {
-        (2, 8) => "live_default",
-        (2, 16) => "deep_diagnostic",
-        _ => "custom",
+fn profile_name(config: &RuleDecisionConfig) -> &'static str {
+    if *config == RuleDecisionConfig::default() {
+        "live_default"
+    } else if *config == RuleDecisionConfig::economic_v2() {
+        "economy_v2_baseline"
+    } else if *config == RuleDecisionConfig::deep() {
+        "deep_diagnostic"
+    } else if *config == RuleDecisionConfig::legacy() {
+        "legacy"
+    } else {
+        "custom"
     }
 }
 
@@ -71,17 +77,22 @@ mod tests {
     fn live_default_profile_matches_rule_config_default() {
         let config = RuleDecisionConfig::default();
         assert_eq!(config.lookahead_depth, 2);
-        assert_eq!(config.lookahead_branching, 8);
-        assert_eq!(
-            profile_name(config.lookahead_depth, config.lookahead_branching),
-            "live_default"
-        );
+        assert_eq!(profile_name(&config), "live_default");
     }
 
     #[test]
     fn non_default_profiles_are_explicitly_labeled() {
-        assert_eq!(profile_name(2, 16), "deep_diagnostic");
-        assert_eq!(profile_name(2, 1), "custom");
+        assert_eq!(profile_name(&RuleDecisionConfig::deep()), "deep_diagnostic");
+        assert_eq!(
+            profile_name(&RuleDecisionConfig::economic_v2()),
+            "economy_v2_baseline"
+        );
+        let mut config = RuleDecisionConfig::default();
+        config.lookahead_discard_variants = 3;
+        assert_eq!(profile_name(&config), "custom");
+        config = RuleDecisionConfig::default();
+        config.economic_weights.income = 0.5;
+        assert_eq!(profile_name(&config), "custom");
     }
 
     #[test]
@@ -377,6 +388,10 @@ fn main() -> Result<(), String> {
     let detail = args.iter().any(|value| value == "detail");
     let mut config = if args.iter().any(|value| value == "legacy") {
         RuleDecisionConfig::legacy()
+    } else if args.iter().any(|value| value == "economy-v2") {
+        RuleDecisionConfig::economic_v2()
+    } else if args.iter().any(|value| value == "deep") {
+        RuleDecisionConfig::deep()
     } else {
         RuleDecisionConfig::default()
     };
@@ -390,6 +405,15 @@ fn main() -> Result<(), String> {
         .unwrap_or(config.lookahead_branching);
     config.lookahead_depth = lookahead_depth;
     config.lookahead_branching = lookahead_branching;
+    config.lookahead_discard_variants = args
+        .iter()
+        .find_map(|value| {
+            value
+                .strip_prefix("discard_variants=")?
+                .parse::<usize>()
+                .ok()
+        })
+        .unwrap_or(config.lookahead_discard_variants);
     config.sale_frontier_build_weight =
         optional_f64_arg(&args, "sale_frontier=", config.sale_frontier_build_weight)?;
     config.loan_maturity_weight =
@@ -461,7 +485,7 @@ fn main() -> Result<(), String> {
         "late_railroad_conversion_stall=",
         config.late_railroad_conversion_stall_weight,
     )?;
-    let profile = profile_name(lookahead_depth, lookahead_branching);
+    let profile = profile_name(&config);
 
     let mut all_vps = Vec::new();
     let mut total_actions = 0_u64;
@@ -558,6 +582,8 @@ fn main() -> Result<(), String> {
             "profile": profile,
             "lookahead_depth": config.lookahead_depth,
             "lookahead_branching": config.lookahead_branching,
+            "lookahead_discard_variants": config.lookahead_discard_variants,
+            "config": config,
             "sale_frontier_build_weight": config.sale_frontier_build_weight,
             "loan_maturity_weight": config.loan_maturity_weight,
             "loan_excess_income_loss_weight": config.loan_excess_income_loss_weight,

@@ -6,7 +6,7 @@
 //! only a small same-turn frontier. It never calls a model, samples hidden
 //! information, or rolls a game to its terminal state.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,16 +29,42 @@ use crate::game::search::{
     RULE_DECISION_TREE_METHOD, RULE_ECONOMIC_METHOD, RULE_IMMEDIATE_SCORE_SOURCE,
 };
 
-/// Tunable weights for the shallow rule tree.  Values are deliberately kept
-/// in one struct so a later league/teacher sweep can change policy behavior
-/// without changing the evaluator or touching the neural trainer.
+/// Unit multipliers preserve the September economic policy for comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct EconomicValueWeights {
+    pub products: f64,
+    pub resources: f64,
+    pub income: f64,
+    pub cash: f64,
+    pub network: f64,
+    pub development: f64,
+}
+
+impl Default for EconomicValueWeights {
+    fn default() -> Self {
+        Self {
+            products: 1.0,
+            resources: 1.0,
+            income: 1.0,
+            cash: 1.0,
+            network: 1.0,
+            development: 1.0,
+        }
+    }
+}
+
+/// Tunable policy settings, shared by interactive play and frozen matches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default = "RuleDecisionConfig::economic_v2")]
 pub struct RuleDecisionConfig {
     /// Evaluate investments in VP and their remaining conversion costs.
     pub economic_evaluation: bool,
     /// Retain the September v1 evaluator as a reproducible opponent.
     pub economic_v1: bool,
+    /// Independent multipliers for the economic evaluator; unit weights
+    /// reproduce the frozen September v2 policy.
+    pub economic_weights: EconomicValueWeights,
     pub recommendation_count: usize,
     pub temperature: f64,
     pub immediate_vp_weight: f64,
@@ -114,17 +140,35 @@ pub struct RuleDecisionConfig {
     /// Maximum shallow tree depth. `1` is the immediate evaluator; `2` adds
     /// one same-turn continuation when the first action leaves another slot.
     pub lookahead_depth: usize,
-    /// Number of statically strongest root actions to expand at depth two.
+    /// Number of statically strongest distinct action intents to expand at depth two.
     pub lookahead_branching: usize,
+    /// Number of distinct discard choices expanded for each strategic intent.
+    /// A second choice can preserve the exact card needed by a setup's reply.
+    pub lookahead_discard_variants: usize,
     /// Discount applied to the best continuation's incremental score.
     pub lookahead_discount: f64,
+    /// Upper bound on the second action's incremental economic value.
+    pub lookahead_max_gain: f64,
 }
 
 impl Default for RuleDecisionConfig {
     fn default() -> Self {
+        // Promoted after the frozen 20261023b fixed-opponent and self-play gates.
+        Self {
+            lookahead_branching: 16,
+            lookahead_discard_variants: 2,
+            ..Self::economic_v2()
+        }
+    }
+}
+
+impl RuleDecisionConfig {
+    /// Frozen September economic policy, retained for paired comparisons.
+    pub fn economic_v2() -> Self {
         Self {
             economic_evaluation: true,
             economic_v1: false,
+            economic_weights: EconomicValueWeights::default(),
             recommendation_count: 3,
             // A small temperature preserves a clear best move while keeping
             // alternatives useful for inspection and future data generation.
@@ -194,7 +238,9 @@ impl Default for RuleDecisionConfig {
             // Plan both actions in this turn with the player's known cards.
             lookahead_depth: 2,
             lookahead_branching: 8,
+            lookahead_discard_variants: 1,
             lookahead_discount: 0.65,
+            lookahead_max_gain: 18.0,
         }
     }
 }
@@ -206,7 +252,7 @@ impl RuleDecisionConfig {
             economic_evaluation: false,
             lookahead_depth: 1,
             lookahead_branching: 1,
-            ..Self::default()
+            ..Self::economic_v2()
         }
     }
 
@@ -222,7 +268,7 @@ impl RuleDecisionConfig {
     pub fn deep() -> Self {
         Self {
             lookahead_depth: 2,
-            lookahead_branching: 16,
+            lookahead_branching: 32,
             ..Self::default()
         }
     }
@@ -235,6 +281,12 @@ impl RuleDecisionConfig {
             return Err("rule temperature must be finite and positive".to_string());
         }
         let weights = [
+            self.economic_weights.products,
+            self.economic_weights.resources,
+            self.economic_weights.income,
+            self.economic_weights.cash,
+            self.economic_weights.network,
+            self.economic_weights.development,
             self.immediate_vp_weight,
             self.potential_vp_weight,
             self.income_weight,
@@ -281,8 +333,15 @@ impl RuleDecisionConfig {
         if self.lookahead_branching > 64 {
             return Err("rule lookahead_branching must be at most 64".to_string());
         }
+        if !(1..=3).contains(&self.lookahead_discard_variants) {
+            return Err("rule lookahead_discard_variants must be in 1..=3".to_string());
+        }
         if !self.lookahead_discount.is_finite() || !(0.0..=1.0).contains(&self.lookahead_discount) {
             return Err("rule lookahead_discount must be finite and in [0, 1]".to_string());
+        }
+        if !self.lookahead_max_gain.is_finite() || !(0.0..=128.0).contains(&self.lookahead_max_gain)
+        {
+            return Err("rule lookahead_max_gain must be finite and in [0, 128]".to_string());
         }
         Ok(())
     }
@@ -405,6 +464,8 @@ pub fn rank_rule_actions(
     }
     let before = snapshot(runner, actor);
     let card_values = card_future_values(runner, actor);
+    let economic_before = (config.economic_evaluation && !config.economic_v1)
+        .then(|| economy::value(runner, actor, &before));
     let alternatives = actions.len();
     let mut evaluated = Vec::with_capacity(alternatives);
 
@@ -416,6 +477,7 @@ pub fn rank_rule_actions(
             action,
             config,
             &card_values,
+            economic_before.as_ref(),
         )?);
     }
 
@@ -424,19 +486,27 @@ pub fn rank_rule_actions(
     // action to be recognized when it creates a strong second action.
     sort_evaluated_actions(&mut evaluated);
     if config.lookahead_depth >= 2 {
-        // Card-equivalent variants are one strategic branch. Without this
-        // grouping a branching budget of three is commonly spent evaluating
-        // the same Loan or Build intent three times with different discards.
-        let mut seen_intents = HashSet::new();
+        // Give distinct intents separate strategic branches, then retain the
+        // configured number of discard choices within each intent. This keeps
+        // discards from consuming the entire strategic expansion budget.
+        let mut seen_intents = HashMap::<String, usize>::new();
         let frontier = evaluated
             .iter()
             .enumerate()
             .filter_map(|(index, candidate)| {
-                seen_intents
-                    .insert(candidate.action.card_invariant_key())
-                    .then_some(index)
+                let key = candidate.action.card_invariant_key();
+                if !seen_intents.contains_key(&key)
+                    && seen_intents.len() >= config.lookahead_branching
+                {
+                    return None;
+                }
+                let variants = seen_intents.entry(key).or_default();
+                if *variants >= config.lookahead_discard_variants {
+                    return None;
+                }
+                *variants += 1;
+                Some(index)
             })
-            .take(config.lookahead_branching)
             .collect::<Vec<_>>();
         for index in frontier {
             if evaluated[index].after_runner.turn_count != runner.turn_count
@@ -501,6 +571,7 @@ fn evaluate_rule_action(
     action: LegalAction,
     config: &RuleDecisionConfig,
     card_values: &[f64],
+    economic_before: Option<&economy::Value>,
 ) -> Result<EvaluatedRuleAction, String> {
     // No random cards, opponent moves, or terminal rollouts are evaluated.
     let actor = runner.framework.current_player;
@@ -524,6 +595,7 @@ fn evaluate_rule_action(
         alternatives,
         config,
         card_values,
+        economic_before,
     );
     Ok(EvaluatedRuleAction {
         action,
@@ -568,6 +640,8 @@ fn best_same_turn_continuation(
     let reply_count = replies.len();
     let before = snapshot(after_runner, actor);
     let card_values = card_future_values(after_runner, actor);
+    let economic_before = (config.economic_evaluation && !config.economic_v1)
+        .then(|| economy::value(after_runner, actor, &before));
     let mut best = f64::NEG_INFINITY;
     for reply in replies {
         let mut reply_runner = after_runner.clone();
@@ -591,6 +665,7 @@ fn best_same_turn_continuation(
             reply_count,
             config,
             &card_values,
+            economic_before.as_ref(),
         );
         best = best.max(score);
     }
@@ -598,7 +673,7 @@ fn best_same_turn_continuation(
         // A continuation is a tie-breaker for a setup move, not a hidden
         // second full turn. Capping it prevents a high-VP sale one ply later
         // from overwhelming the root action's liquidity and safety checks.
-        Ok(best.clamp(-12.0, 18.0) * config.lookahead_discount)
+        Ok(best.clamp(-12.0, config.lookahead_max_gain) * config.lookahead_discount)
     } else {
         Ok(0.0)
     }
@@ -742,6 +817,7 @@ fn score_action(
         alternatives,
         config,
         &card_values,
+        None,
     )
 }
 
@@ -755,15 +831,24 @@ fn score_action_with_card_values(
     alternatives: usize,
     config: &RuleDecisionConfig,
     card_values: &[f64],
+    economic_before: Option<&economy::Value>,
 ) -> (RuleScoreBreakdown, f64) {
     let actor = runner.framework.current_player;
     if config.economic_evaluation {
-        let scorer = if config.economic_v1 {
-            economy_v1::score_action
-        } else {
-            economy::score_action
-        };
-        return scorer(
+        if !config.economic_v1 {
+            return economy::score_action(
+                runner,
+                after_runner,
+                before,
+                after,
+                effect,
+                intent,
+                card_values,
+                &config.economic_weights,
+                economic_before,
+            );
+        }
+        return economy_v1::score_action(
             runner,
             after_runner,
             before,
@@ -2566,6 +2651,7 @@ fn financed_product_cycle_signal(
                     alternatives,
                     config,
                     &card_values,
+                    None,
                 );
                 best_sell_score = best_sell_score.max(sell_score.max(0.0));
             }
@@ -4842,6 +4928,40 @@ fn actor_delta(values: &[i32], actor: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_default_matches_the_promoted_frozen_candidate() {
+        let frozen: RuleDecisionConfig = serde_json::from_str(include_str!(
+            "../../docs/experiments/economy-20261023b/wide16-discards2.json"
+        ))
+        .unwrap();
+        assert_eq!(RuleDecisionConfig::default(), frozen);
+    }
+
+    #[test]
+    fn economic_v2_matches_the_frozen_experiment_control() {
+        let frozen: RuleDecisionConfig = serde_json::from_str(include_str!(
+            "../../docs/experiments/economy-20261023b/baseline.json"
+        ))
+        .unwrap();
+        assert_eq!(RuleDecisionConfig::economic_v2(), frozen);
+    }
+
+    #[test]
+    fn old_saved_configs_retain_unit_economic_weights() {
+        let config: RuleDecisionConfig = serde_json::from_str(
+            r#"{"economic_evaluation":true,"lookahead_depth":2,"lookahead_branching":8}"#,
+        )
+        .unwrap();
+        assert_eq!(config.economic_weights, EconomicValueWeights::default());
+        assert_eq!(config.lookahead_discard_variants, 1);
+        assert!(config.validate().is_ok());
+        let mut invalid = config;
+        invalid.economic_weights.income = f64::NAN;
+        assert!(invalid.validate().is_err());
+        invalid.economic_weights.income = -0.1;
+        assert!(invalid.validate().is_err());
+    }
 
     fn test_intent(action_type: ActionType) -> ActionIntent {
         ActionIntent {

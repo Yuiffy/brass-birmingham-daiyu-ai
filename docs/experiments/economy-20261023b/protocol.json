@@ -1,0 +1,11 @@
+{
+  "candidate": "wide16-discards2",
+  "development": {"seed": 2026102300, "rounds": 8},
+  "final": {
+    "4": {"seed": 2026102700, "rounds": 24},
+    "2": {"seed": 2026102800, "rounds": 8},
+    "3": {"seed": 2026102900, "rounds": 8}
+  },
+  "require_positive_fixed_and_selfplay_ci": true,
+  "regression_mean_loss_limit": 3.0
+}

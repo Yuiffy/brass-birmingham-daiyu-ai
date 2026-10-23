@@ -1,9 +1,47 @@
 # Economic Planning AI
 
 The current CPU policy is `rule_economic_conversion_v2`, selected by
-`RuleDecisionConfig::default()`. It evaluates eight distinct strategic candidates with a
-second action in the same turn. It uses the existing legal-action engine and known hand;
-it does not use neural checkpoints, hidden opponent cards or full-game rollouts.
+`RuleDecisionConfig::default()`. The October 23 strengthening evaluates 16 distinct
+strategic intents with up to two discard choices per intent and a second action in the
+same turn. It uses the existing legal-action engine and known hand; it does not use neural
+checkpoints, hidden opponent cards or full-game rollouts.
+
+## October 23 Strengthening
+
+The selected `wide16-discards2` configuration preserves an alternative discard when a
+setup action needs a precise card for its second action. It retains the previous economic
+weights, depth two, discount .65 and score cap 18. The unchanged pre-action economic value
+is cached once per position to reduce repeated work. No neural checkpoint was trained.
+
+All 200 final games, including controls, completed on fresh seeds after selection and
+configuration/source/binary freezing. Paired gain compares the candidate with the same
+seat in an all-baseline game; self-play compares all-player table means. Intervals bootstrap
+seed groups, retaining dependence between rotated seats.
+
+| Test | Games | Candidate mean VP | Paired gain / 95% CI | Win share | Minimum / below 100 |
+| --- | ---: | ---: | --- | ---: | --- |
+| 2P vs baseline | 16 | 159.19 | +10.06 [+5.19, +14.31] | 62.50% | 130 / 0 of 16 |
+| 3P vs baseline | 24 | 142.63 | +7.17 [+2.38, +12.38] | 58.33% | 114 / 0 of 24 |
+| 4P vs baseline | 96 | 120.72 | +4.36 [+1.70, +7.17] | 30.21% | 85 / 7 of 96 |
+| 4P all-candidate self-play | 24 / 96 scores | 119.40 | +3.04 [+0.0104, +6.11] | n/a | 89 / 8 of 96 |
+
+All candidate shortfall counts are zero, with no finish below 50. The predefined gate
+passed for 2/3/4 players. The four-player self-play lower bound is only +0.0104167 VP,
+so that result is marginal. Low-score finishes remain. Wider search spends more
+computation, and timings under concurrent load are not a strict equal-budget comparison.
+
+The [complete study](experiments/economy-20261023b/README.md) includes the protocol,
+configuration/source hashes, raw reports, development evidence and reproduction commands.
+The [first round](experiments/economy-20261023/README.md), which expanded 16 intents but
+only one discard choice, failed its self-play gate and was not promoted. Its complete
+negative result is retained. Neither study establishes a human skill rating.
+
+The promoted source passes 289 Rust tests with Python bindings across all targets,
+three experiment-analysis tests and the formatting check. Tests verify the complete
+default and retained baseline against the frozen configurations, hidden-card invariance,
+and default API analysis/application in 2/3/4-player games through a two-action turn.
+See the study's validation artifacts. Existing running services have not been rebuilt
+or deployed by this experiment.
 
 ## V2 Changes
 
@@ -23,9 +61,14 @@ it does not use neural checkpoints, hidden opponent cards or full-game rollouts.
 
 `RuleDecisionConfig::economic_v1()` retains the preceding evaluator with one-ply selection.
 `RuleDecisionConfig::legacy()` retains the August policy. Both use the corrected engine in
-current comparisons. `deep()` expands sixteen strategic candidates as a diagnostic option.
+current comparisons. `RuleDecisionConfig::economic_v2()` retains the September baseline
+with eight intents / one discard choice; JSON configurations with omitted fields also use
+these baseline defaults. `deep()` expands 32 intents / two discard choices as an unvalidated
+diagnostic option. The runtime default and baseline are tested against their entire frozen
+study configurations. Benchmark labels compare full configurations, including discard
+choices and economic weights.
 
-## Independent Self-Play Scores
+## September Baseline V2: Independent Self-Play Scores
 
 All seats use the named policy, with the same eight new seeds
 `2026092900..2026092907` and corrected rules for each policy. These seeds were not used for
@@ -43,7 +86,7 @@ the three-player self-play gain is not statistically established by this set alo
 V1 has a zero score in both the two- and three-player control sets; neither is excluded.
 V2 has no zero scores. Four-player V2 still has 81- and 96-point finishes.
 
-## Direct Matches Against V1
+## September Baseline V2: Direct Matches Against V1
 
 One V2 seat plays against V1 opponents, rotating through every seat for each of 24 previously
 unused seeds `2026092800..2026092823`. Both sides use exactly the same corrected rules.
@@ -71,13 +114,14 @@ has more cash. The table and JSON report include that correction.
 ```bash
 cargo test --all-targets --features python-bindings
 cargo run --release --example rule_ai_match -- \
-  --rounds 24 --players 4 --seed 2026092800 --workers 4 \
-  --candidate economy --opponent economy-v1 --output output/v2-match.json
+  --rounds 24 --players 4 --seed 2026102700 --workers 4 \
+  --candidate economy --opponent economy-v2 --output output/strengthened-match.json
 cargo run --release --example rule_ai_bench -- 8 4 2026092900
 ```
 
 `rule_ai_match` also accepts `--seat N` for a single-seat diagnostic, `--trace`,
-`--depth`, `--branching`, and `--opponent legacy` or `--opponent economy`.
+`--depth`, `--branching`, `--discount`, explicit `--candidate-config` / `--opponent-config`
+JSON files, and `--opponent legacy`, `economy-v1`, `economy-v2`, or `economy`.
 Reports include action families by era, Canal VP, cash, income, unflipped tiles, shortfalls,
 win shares and timings. Policy inference is deterministic; timings depend on concurrent load.
 
@@ -89,15 +133,15 @@ Generated evidence remains in ignored `output/`:
 - `economy-v2-tie-*.json`: exact tied-score replay records.
 - `economy-v2-validation-summary.json`: compact scores and paired intervals.
 
-The frozen evaluator SHA-256, including tests, is
+The September baseline's frozen evaluator SHA-256, including tests, is
 `C6F0FFADDC78DBF0C35D2634AC6E0A9B10A56D3564CD702228D5028D9C5CAF3D`.
 Development used seeds 2026092700..2026092707 and previously observed September failure seeds.
 No policy parameters changed while either independent evaluation set was running.
 
 ## Validation and Limits
 
-The full Rust suite with Python bindings passes (128 library tests plus all integration and
-example targets). New regressions cover the corrected economic rules, shared pending income,
+The September baseline's full Rust suite with Python bindings passed (128 library tests plus
+all integration and example targets). Its regressions cover the corrected economic rules, shared pending income,
 merchant route Beer, hidden-card invariance, and exact turn-boundary termination. The API
 created 2/3/4-player games and analyzed/applied ten actions each. The browser created a new
 game, executed an AI move, and displayed the v2 analysis label without console warnings/errors.

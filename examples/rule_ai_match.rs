@@ -23,6 +23,7 @@ struct GameResult {
     candidate_actions: BTreeMap<String, usize>,
     actions_by_era: BTreeMap<String, usize>,
     shortfalls: usize,
+    shortfalls_by_player: Vec<usize>,
     canal_vp: u16,
     final_cash: u16,
     final_income: i8,
@@ -44,11 +45,13 @@ fn play(
     let mut candidate_actions = BTreeMap::new();
     let mut actions_by_era = BTreeMap::new();
     let mut shortfalls = 0;
+    let mut shortfalls_by_player = vec![0; players];
     let mut canal_vp = None;
     let mut candidate_millis = 0.0;
     let mut legacy_millis = 0.0;
     while !runner.is_game_finished() {
         for session in runner.take_shortfall_sessions() {
+            shortfalls_by_player[session.player_idx] += 1;
             if session.player_idx == seat {
                 shortfalls += 1;
             }
@@ -153,6 +156,7 @@ fn play(
         candidate_actions,
         actions_by_era,
         shortfalls,
+        shortfalls_by_player,
         canal_vp: canal_vp.unwrap_or(0),
         final_cash: runner.framework.board.state.players[seat].money,
         final_income: runner.framework.board.state.players[seat]
@@ -199,14 +203,28 @@ fn main() -> Result<(), String> {
         match name {
             "economy" => Ok(RuleDecisionConfig::default()),
             "economy-v1" => Ok(RuleDecisionConfig::economic_v1()),
+            "economy-v2" => Ok(RuleDecisionConfig::economic_v2()),
             "legacy" => Ok(RuleDecisionConfig::legacy()),
-            _ => Err("policy must be economy, economy-v1, or legacy".into()),
+            _ => Err("policy must be economy, economy-v2, economy-v1, or legacy".into()),
         }
     };
     let mut config = make_config(&profile)?;
-    let opponent = make_config(&opponent_profile)?;
+    let mut opponent = make_config(&opponent_profile)?;
+    for (flag, target) in [
+        ("--candidate-config", &mut config),
+        ("--opponent-config", &mut opponent),
+    ] {
+        if let Some(i) = args.iter().position(|arg| arg == flag) {
+            let path = args
+                .get(i + 1)
+                .ok_or_else(|| format!("missing {flag} path"))?;
+            let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+            *target = serde_json::from_slice(&bytes).map_err(|error| format!("{path}: {error}"))?;
+        }
+    }
     config.lookahead_depth = arg(&args, "--depth", config.lookahead_depth)?;
     config.lookahead_branching = arg(&args, "--branching", config.lookahead_branching)?;
+    config.lookahead_discount = arg(&args, "--discount", config.lookahead_discount)?;
     let tasks = Arc::new(AtomicUsize::new(0));
     let results = Arc::new(Mutex::new(Vec::new()));
     let started = Instant::now();
@@ -271,7 +289,7 @@ fn main() -> Result<(), String> {
     let half_width = critical * (variance / rounds as f64).sqrt();
     let count = games.len() as f64;
     let report = json!({
-        "candidate": profile, "config": config, "opponent": opponent_profile,
+        "candidate": profile, "config": config, "opponent": opponent_profile, "opponent_config": opponent,
         "rules": "official_rules_corrections_2026_09_06",
         "players": players, "rounds": rounds, "base_seed": seed, "workers": workers,
         "games": games, "seconds": started.elapsed().as_secs_f64(),
@@ -282,6 +300,7 @@ fn main() -> Result<(), String> {
         "candidate_under_100": games.iter().filter(|g| g.scores[g.candidate_seat] < 100).count(),
         "candidate_under_50": games.iter().filter(|g| g.scores[g.candidate_seat] < 50).count(),
         "candidate_shortfalls": games.iter().map(|g| g.shortfalls).sum::<usize>(),
+        "all_shortfalls": games.iter().map(|g| g.shortfalls_by_player.iter().sum::<usize>()).sum::<usize>(),
         "mean_canal_vp": games.iter().map(|g| f64::from(g.canal_vp)).sum::<f64>() / count,
         "mean_vp_margin": mean_margin,
         "seed_group_margin_ci95": (rounds > 1).then_some([mean_margin - half_width, mean_margin + half_width]),
