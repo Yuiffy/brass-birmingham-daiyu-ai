@@ -16,6 +16,13 @@ pub(super) struct Value {
     network: f64,
 }
 
+impl Value {
+    pub(super) fn reply_score(&self) -> f64 {
+        self.secured + self.carryover + self.products + self.resources
+            + self.income + self.cash + self.network
+    }
+}
+
 fn remaining_actions(runner: &GameRunner, actor: usize) -> f64 {
     if runner.is_game_finished() {
         return 0.0;

@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 
 mod economy;
 mod economy_v1;
+mod replies;
+
+pub use replies::{rank_reply_actions, ReplyActionScore};
 
 use crate::consts::{MAX_MARKET_COAL, MAX_MARKET_IRON, N_BL, ONE_RAILROAD_PRICE, TOTAL_TOWNS};
 use crate::core::locations::LocationName;

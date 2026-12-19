@@ -1,6 +1,6 @@
 //! Seat-rotated policy matches, with one observation per seed.
 
-use fast_brass::game::rule_ai::{rank_rule_actions, RuleDecisionConfig};
+use fast_brass::game::rule_ai::{rank_reply_actions, rank_rule_actions, RuleDecisionConfig};
 use fast_brass::game::runner::GameRunner;
 use fast_brass::game::search::official_winners;
 use serde::Serialize;
@@ -39,6 +39,7 @@ fn play(
     config: &RuleDecisionConfig,
     opponent: &RuleDecisionConfig,
     trace: bool,
+    pilot: bool,
 ) -> Result<GameResult, String> {
     let mut runner = GameRunner::new(players, Some(seed));
     let mut actions = 0;
@@ -79,7 +80,20 @@ fn play(
         }
         let candidate_turn = runner.framework.current_player == seat;
         let started = Instant::now();
-        let ranked = rank_rule_actions(&runner, if candidate_turn { config } else { opponent })?;
+        let ranked = if candidate_turn && pilot {
+            rank_reply_actions(&runner, config)?
+                .into_iter()
+                .map(|entry| {
+                    let score = entry.score();
+                    let mut candidate = entry.candidate;
+                    candidate.score = score;
+                    candidate.breakdown.total = score;
+                    candidate
+                })
+                .collect()
+        } else {
+            rank_rule_actions(&runner, if candidate_turn { config } else { opponent })?
+        };
         let best = ranked.first().ok_or("no ranked action")?;
         let action = &best.action;
         let elapsed = started.elapsed().as_secs_f64() * 1000.0;
@@ -208,7 +222,8 @@ fn main() -> Result<(), String> {
             _ => Err("policy must be economy, economy-v2, economy-v1, or legacy".into()),
         }
     };
-    let mut config = make_config(&profile)?;
+    let pilot = profile == "reply-pilot";
+    let mut config = make_config(if pilot { "economy" } else { &profile })?;
     let mut opponent = make_config(&opponent_profile)?;
     for (flag, target) in [
         ("--candidate-config", &mut config),
@@ -225,6 +240,41 @@ fn main() -> Result<(), String> {
     config.lookahead_depth = arg(&args, "--depth", config.lookahead_depth)?;
     config.lookahead_branching = arg(&args, "--branching", config.lookahead_branching)?;
     config.lookahead_discount = arg(&args, "--discount", config.lookahead_discount)?;
+    if args.iter().any(|arg| arg == "--opening-only") {
+        let mut runner = GameRunner::new(players, Some(seed));
+        runner.start_turn();
+        let actor = runner.framework.current_player;
+        let started = Instant::now();
+        let baseline = rank_rule_actions(&runner, &config)?;
+        let baseline_millis = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let pilot = rank_reply_actions(&runner, &config)?;
+        let pilot_millis = started.elapsed().as_secs_f64() * 1000.0;
+        let baseline_key = baseline[0].action.key();
+        let chosen = &pilot[0];
+        let pilot_key = chosen.candidate.action.key();
+        chosen.candidate.action.apply(&mut runner)?;
+        let report = json!({
+            "seed": seed,
+            "players": players,
+            "actor": actor,
+            "baseline": baseline_key,
+            "pilot": pilot_key,
+            "changed": baseline_key != pilot_key,
+            "baseline_ms": baseline_millis,
+            "pilot_ms": pilot_millis,
+            "applied": true,
+            "candidates": pilot.iter().map(|entry| json!({
+                "key": entry.candidate.action.key(),
+                "base_score": entry.candidate.score,
+                "mean_reply_value": entry.mean_reply_value,
+                "sampled_replies": entry.sampled_replies,
+                "combined_score": entry.score(),
+            })).collect::<Vec<_>>()
+        });
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
     let tasks = Arc::new(AtomicUsize::new(0));
     let results = Arc::new(Mutex::new(Vec::new()));
     let started = Instant::now();
@@ -246,6 +296,7 @@ fn main() -> Result<(), String> {
                     config,
                     opponent,
                     trace,
+                    pilot,
                 );
                 if let Ok(game) = &result {
                     eprintln!(

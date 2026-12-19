@@ -13,6 +13,25 @@ pub fn determinize_hidden_information<R: Rng + ?Sized>(
     observer_idx: usize,
     rng: &mut R,
 ) -> Result<(), String> {
+    determinize(runner, observer_idx, rng, false)
+}
+
+/// Same public information sets as the existing search, with canonical bag
+/// order so a fixed random sample cannot encode the original hidden assignment.
+pub(crate) fn determinize_hidden_information_canonical<R: Rng + ?Sized>(
+    runner: &mut GameRunner,
+    observer_idx: usize,
+    rng: &mut R,
+) -> Result<(), String> {
+    determinize(runner, observer_idx, rng, true)
+}
+
+fn determinize<R: Rng + ?Sized>(
+    runner: &mut GameRunner,
+    observer_idx: usize,
+    rng: &mut R,
+    canonical: bool,
+) -> Result<(), String> {
     let state = &mut runner.framework.board.state;
     if observer_idx >= state.players.len() {
         return Err(format!(
@@ -49,6 +68,9 @@ pub fn determinize_hidden_information<R: Rng + ?Sized>(
         opponent_layouts.push((player_idx, normal_cards.len(), wild_cards));
     }
 
+    if canonical {
+        hidden_normal_cards.sort_by_cached_key(|card| format!("{:?}", card.card_type));
+    }
     hidden_normal_cards.shuffle(rng);
     let mut cursor = 0usize;
     for (player_idx, normal_count, wild_cards) in opponent_layouts {
