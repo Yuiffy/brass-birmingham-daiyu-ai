@@ -24,6 +24,21 @@ For a paired diagnostic, pass the same explicit `--seed`, `--rounds`, `--workers
 
 The comparator rejects mismatched seeds, seats, rules, and opponent settings; positive margin gain means the candidate closed the gap to the strongest opponent. Four seats on a deal are not four independent deals: the report gives the actual count of independent seeds and per-seed gains. It does not estimate confidence from a smoke sample. Keep the default policy; use the same Rust entrypoint for all comparisons, not the JS simulator.
 
+## December 20 four-player diagnostic
+
+Tested native release commit `491c059`: seeds 2026122001 and 2026122002, all four candidate seats per seed, three `economy` opponents, four workers, 8 games per arm. These are two independent deals, not a promotion sample or a browser timing benchmark.
+
+| Metric | Economy control | Sampled reply pilot |
+| --- | ---: | ---: |
+| Mean candidate VP | 119.50 | 116.25 |
+| Mean margin vs. best opposing VP | -9.375 | -14.000 |
+| Win share under official tiebreaks | 25% | 25% |
+| Mean candidate decision time in the batch | 0.708 s | 1.419 s |
+
+Five of eight pairs diverged, first in the Railroad era. The mean margin dropped on both deals (-1.25 and -8.00 VP respectively). For seed 2026122002 seat 1, the first changed decision took a link instead of a loan; that game ended 15 VP below its paired control. This is a replay to inspect, not proof that the first move alone caused the loss. Baseline opponents also took longer in the pilot arm, so batch timing includes CPU contention and changed positions.
+
+Do not promote or distill this teacher. Test a multi-opponent rollout to the next own turn with a bounded search budget and a value signal that distinguishes liquidity from short-term board gains. Compare on fresh seeds before using it to produce labels.
+
 ## Training follow-up
 
 1. **Build the labels before training.** Freeze the current rule policy and one existing trained mode as comparators. Generate labeled, replayable four-seat positions from diverse rule and trained opponents in exact Rust games; version the rule implementation, opponent mixture and sampler. Pool positions by whole game and seed into train/validation/test, stratify Canal/Railroad and early/mid/end, and deliberately include thin cash, scarce beer, oversubscribed markets, final slots and era boundaries. Exclude live player information. A stronger teacher should use more paired worlds and several actual opponent turns with imperfect-information policies; don't select a different current move in each world.
