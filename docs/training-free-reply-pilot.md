@@ -18,7 +18,11 @@ Command (Linux or existing Docker Rust image):
     cargo run --release --example rule_ai_match -- --players 4 --rounds 1 --workers 2 --candidate reply-pilot --opponent economy
     cargo run --release --example rule_ai_match -- --players 4 --rounds 1 --workers 2 --candidate economy --opponent economy
 
-Obtain a small paired result before strengthening the teacher. Keep the default policy; do not promote on a smoke run. Use the same Rust entrypoint for all comparisons, not the JS simulator.
+For a paired diagnostic, pass the same explicit `--seed`, `--rounds`, `--workers`, and `--opponent economy` to both runs. Omit `--seat` to rotate through all four seats. Write each run via `--output` and compare the resulting JSON directly:
+
+    python scripts/compare_rule_ai_matches.py control.json candidate.json
+
+The comparator rejects mismatched seeds, seats, rules, and opponent settings; positive margin gain means the candidate closed the gap to the strongest opponent. Four seats on a deal are not four independent deals: the report gives the actual count of independent seeds and per-seed gains. It does not estimate confidence from a smoke sample. Keep the default policy; use the same Rust entrypoint for all comparisons, not the JS simulator.
 
 ## Training follow-up
 
