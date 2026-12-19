@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "backup/brass-reply-20261219": false
+    }
+  },
   "services": {
     "ai-lab": {
       "root": "brass-sim",
