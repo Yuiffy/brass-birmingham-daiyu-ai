@@ -14,10 +14,29 @@
     }
   },
   "redirects": [
-    { "source": "/ai-lab", "destination": "/ai-lab/", "permanent": true }
+    {
+      "source": "/ai-lab",
+      "destination": "/ai-lab/",
+      "permanent": true
+    }
   ],
   "rewrites": [
-    { "source": "/ai-lab/:path*", "destination": { "service": "ai-lab" } },
-    { "source": "/(.*)", "destination": { "service": "game" } }
-  ]
+    {
+      "source": "/ai-lab/:path*",
+      "destination": {
+        "service": "ai-lab"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "game"
+      }
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "backup/brass-pilots-20261220": false
+    }
+  }
 }
