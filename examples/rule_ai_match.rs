@@ -1,6 +1,6 @@
 //! Seat-rotated policy matches, with one observation per seed.
 
-use fast_brass::game::rule_ai::{rank_reply_actions, rank_rule_actions, RuleDecisionConfig};
+use fast_brass::game::rule_ai::{rank_reply_actions, rank_rule_actions, rank_runway_actions, RuleDecisionConfig};
 use fast_brass::game::runner::GameRunner;
 use fast_brass::game::search::official_winners;
 use serde::Serialize;
@@ -39,7 +39,7 @@ fn play(
     config: &RuleDecisionConfig,
     opponent: &RuleDecisionConfig,
     trace: bool,
-    pilot: bool,
+    profile: &str,
 ) -> Result<GameResult, String> {
     let mut runner = GameRunner::new(players, Some(seed));
     let mut actions = 0;
@@ -80,7 +80,9 @@ fn play(
         }
         let candidate_turn = runner.framework.current_player == seat;
         let started = Instant::now();
-        let ranked = if candidate_turn && pilot {
+        let ranked = if candidate_turn && profile == "runway-pilot" {
+            rank_runway_actions(&runner, config)?
+        } else if candidate_turn && profile == "reply-pilot" {
             rank_reply_actions(&runner, config)?
                 .into_iter()
                 .map(|entry| {
@@ -222,7 +224,7 @@ fn main() -> Result<(), String> {
             _ => Err("policy must be economy, economy-v2, economy-v1, or legacy".into()),
         }
     };
-    let pilot = profile == "reply-pilot";
+    let pilot = matches!(profile.as_str(), "reply-pilot" | "runway-pilot");
     let mut config = make_config(if pilot { "economy" } else { &profile })?;
     let mut opponent = make_config(&opponent_profile)?;
     for (flag, target) in [
@@ -284,6 +286,7 @@ fn main() -> Result<(), String> {
             let results = &results;
             let config = &config;
             let opponent = &opponent;
+            let profile = &profile;
             scope.spawn(move || loop {
                 let i = tasks.fetch_add(1, Ordering::Relaxed);
                 if i >= rounds * seats {
@@ -296,7 +299,7 @@ fn main() -> Result<(), String> {
                     config,
                     opponent,
                     trace,
-                    pilot,
+                    profile,
                 );
                 if let Ok(game) = &result {
                     eprintln!(
